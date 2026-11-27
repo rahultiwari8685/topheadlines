@@ -26,8 +26,12 @@ export const createNews = async (req, res) => {
     // Convert schedule date
     let scheduledDate = null;
 
+    // if (scheduledAt) {
+    //   scheduledDate = new Date(new Date(scheduledAt).getTime() - 19800000);
+    // }
+
     if (scheduledAt) {
-      scheduledDate = new Date(new Date(scheduledAt).getTime() - 19800000);
+      scheduledDate = new Date(scheduledAt);
     }
 
     const existingNews = await News.findOne({
@@ -46,23 +50,19 @@ export const createNews = async (req, res) => {
     const createdNews = await News.create({
       title,
       subtitle: sub_title,
-
       author: req.body.author,
-
       categories,
-
       videoType: video_type,
-
       youtubeUrl: youtube_url || "",
-
       content: content || "",
-
       type: Number(type),
 
       scheduledAt: scheduledDate,
 
-      isScheduled: Number(type) === 3,
+      // Save actual publication date only for immediately published news
+      publishedAt: Number(type) === 1 ? new Date() : null,
 
+      isScheduled: Number(type) === 3,
       thumbnail: req.file?.filename || "",
     });
 
@@ -156,7 +156,7 @@ export const getTextNews = async (req, res) => {
     })
       .populate("author", "name email profileImage bio")
       .populate("categories", "name slug")
-      .sort({ createdAt: -1 })
+      .sort({ publishedAt: -1, createdAt: -1 })
       .skip(skip)
       .limit(Number(limit));
 
@@ -350,22 +350,39 @@ export const updateNews = async (req, res) => {
       });
     }
 
+    // Find current news record
+    const currentNews = await News.findById(id);
+
+    if (!currentNews) {
+      return res.status(404).json({
+        status: false,
+        message: "News not found",
+      });
+    }
+
+    // Preserve original publication date when editing published news
+    const publishedAt =
+      Number(type) === 1
+        ? currentNews.publishedAt || new Date()
+        : currentNews.publishedAt;
+
     const updateData = {
       title,
       subtitle: sub_title,
       categories,
       videoType: video_type,
-
       youtubeUrl: youtube_url || "",
-
-      // ✅ update content
       content: content || "",
-      scheduledAt: req.body.scheduledAt
-        ? new Date(new Date(req.body.scheduledAt).getTime() - 19800000)
+
+      scheduledAt: scheduledAt
+        ? new Date(scheduledAt)
         : null,
+
+      // Actual publication date
+      publishedAt,
+
       isScheduled: Number(type) === 3,
 
-      // ✅ publish draft
       type: Number(type),
     };
 
@@ -541,10 +558,10 @@ export const getLatestNewsForSitemap = async (req, res) => {
 
     const news = await News.find({
       type: 1, // Published News
-      createdAt: { $gte: twoDaysAgo },
+      publishedAt: { $gte: twoDaysAgo },
     })
-      .select("title slug createdAt updatedAt")
-      .sort({ createdAt: -1 });
+      .select("title slug publishedAt createdAt updatedAt")
+      .sort({ publishedAt: -1, createdAt: -1 });
 
     res.status(200).json({
       status: true,

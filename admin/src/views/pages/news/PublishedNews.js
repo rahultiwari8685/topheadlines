@@ -33,47 +33,20 @@ const PublishedNews = () => {
   const [loading, setLoading] = useState(false)
   const itemsPerPage = 30
 
+  const getPublishedDate = (news) => {
+  return news.publishedAt || news.createdAt;
+};
+
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('')
   const [selectedAuthor, setSelectedAuthor] = useState('')
 
   const [categoryList, setCategoryList] = useState([])
-
   const userRole = JSON.parse(secureLocalStorage.getItem('logininfo')).role
-
   console.log('User role from storage:', userRole)
 
-  // const fetchNews = async () => {
-  //   try {
-  //     setLoading(true)
 
-  //     const token = JSON.parse(secureLocalStorage.getItem('logininfo')).token
-
-  //     const res = await fetch(setting.api + '/api/news/getAllTextNews?limit=300', {
-  //       method: 'GET',
-  //       headers: {
-  //         Authorization: 'Bearer ' + token,
-  //       },
-  //     })
-
-  //     const data = await res.json()
-
-  //     const oneMonthAgo = new Date()
-  //     oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1)
-
-  //     const filteredNews = (data.data || []).filter((item) => {
-  //       const newsDate = new Date(item.createdAt)
-  //       return item.type === 1 && newsDate >= oneMonthAgo
-  //     })
-
-  //     setNewsList(filteredNews)
-  //   } catch (error) {
-  //     console.error('Error fetching news:', error)
-  //   } finally {
-  //     setLoading(false)
-  //   }
-  // }
 
   const fetchNews = async () => {
   try {
@@ -209,7 +182,7 @@ const PublishedNews = () => {
     const categoryMatch =
       !selectedCategory || news.categories?.some((cat) => cat._id === selectedCategory)
 
-    const newsDate = new Date(news.createdAt)
+  const newsDate = new Date(getPublishedDate(news));
 
     const fromMatch = !fromDate || newsDate >= new Date(fromDate)
 
@@ -231,7 +204,7 @@ const PublishedNews = () => {
         <div className="d-flex justify-content-between align-items-center">
           <h5 className="mb-0">
             <i className="bi bi-play-circle-fill me-2 text-danger"></i>
-            Published News ({filteredNews.length})
+            Published News 
           </h5>
         </div>
       </CCardHeader>
@@ -341,17 +314,19 @@ const PublishedNews = () => {
 
                       <CTableDataCell> {news.author?.name || 'N/A'}</CTableDataCell>
 
-                      <CTableDataCell>
-                        {new Date(news.createdAt).toLocaleString('en-IN', {
-                          timeZone: 'Asia/Kolkata',
-                          day: '2-digit',
-                          month: 'short',
-                          year: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                          hour12: true,
-                        })}
-                      </CTableDataCell>
+                <CTableDataCell>
+  {getPublishedDate(news)
+    ? new Date(getPublishedDate(news)).toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      })
+    : '-'}
+</CTableDataCell>
 
                       <CTableDataCell>
                         <CButton

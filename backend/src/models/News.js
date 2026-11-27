@@ -28,15 +28,21 @@ const newsSchema = new mongoose.Schema(
       default: 2,
     },
 
-    scheduledAt: {
-      type: Date,
-      default: null,
-    },
+   scheduledAt: {
+  type: Date,
+  default: null,
+},
 
-    isScheduled: {
-      type: Boolean,
-      default: false,
-    },
+// Actual date and time when news is published
+publishedAt: {
+  type: Date,
+  default: null,
+},
+
+isScheduled: {
+  type: Boolean,
+  default: false,
+},
 
     youtubeUrl: { type: String, default: "" },
 
