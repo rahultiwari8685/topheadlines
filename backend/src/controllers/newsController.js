@@ -1,6 +1,32 @@
 import mongoose from "mongoose";
 import News from "../models/News.js";
 import Category from "../models/Category.js";
+
+
+
+const getPagination = (query, defaultLimit = 10) => {
+  const requestedPage = Number(query.page);
+  const requestedLimit = Number(query.limit);
+
+  const page =
+    Number.isSafeInteger(requestedPage) &&
+    requestedPage > 0
+      ? Math.min(requestedPage, 10000)
+      : 1;
+
+  const limit =
+    Number.isSafeInteger(requestedLimit) &&
+    requestedLimit > 0
+      ? Math.min(requestedLimit, 100)
+      : defaultLimit;
+
+  return {
+    page,
+    limit,
+    skip: (page - 1) * limit,
+  };
+};
+
 export const createNews = async (req, res) => {
   try {
     const {
@@ -93,92 +119,301 @@ export const createNews = async (req, res) => {
   }
 };
 
+
 export const getNews = async (req, res) => {
   try {
-    const news = await News.find()
-      .populate("author", "name email profileImage bio")
-      .populate("categories", "name slug")
-      .sort({ createdAt: -1 });
+    const { page, limit, skip } = getPagination(
+      req.query,
+      30
+    );
+
+    // All news listing must be restricted
+    // to authorized admin users at route level.
+    const filter = {};
+
+    const [news, total] = await Promise.all([
+      News.find(filter)
+        .populate("author", "name email profileImage bio")
+        .populate("categories", "name slug")
+        .sort({ createdAt: -1, _id: -1 })
+        .skip(skip)
+        .limit(limit),
+
+      News.countDocuments(filter),
+    ]);
 
     return res.status(200).json({
       status: true,
+      total,
+      totalPages: Math.ceil(total / limit),
+      currentPage: page,
       data: news,
     });
+
   } catch (error) {
+    console.error("Get News Error:", error.message);
+
     return res.status(500).json({
       status: false,
-      message: error.message,
+      message: "Unable to fetch news",
     });
   }
 };
 
+
+// export const getTrendingNews = async (req, res) => {
+//   try {
+//     const { limit = 10, days = 7 } = req.query;
+
+//     const fromDate = new Date();
+//     fromDate.setDate(fromDate.getDate() - Number(days));
+
+//     const news = await News.find({
+//       type: 1,
+//       createdAt: { $gte: fromDate },
+//     })
+//       // .select("title slug thumbnail views createdAt")
+//       .select("title slug thumbnail views createdAt categories")
+//       .populate("categories", "name slug")
+//       .sort({
+//         views: -1,
+//         createdAt: -1,
+//       })
+//       .limit(Number(limit));
+
+//     res.json({
+//       status: true,
+//       data: news,
+//     });
+//   } catch (err) {
+//     res.status(500).json({
+//       status: false,
+//       message: err.message,
+//     });
+//   }
+// };
+
+
 export const getTrendingNews = async (req, res) => {
   try {
-    const { limit = 10, days = 7 } = req.query;
+    const { limit } = getPagination(req.query, 10);
+
+    const safeLimit = Math.min(limit, 50);
+
+    const requestedDays = Number(req.query.days);
+
+    const days =
+      Number.isSafeInteger(requestedDays) &&
+      requestedDays > 0
+        ? Math.min(requestedDays, 30)
+        : 7;
 
     const fromDate = new Date();
-    fromDate.setDate(fromDate.getDate() - Number(days));
+
+    fromDate.setDate(fromDate.getDate() - days);
 
     const news = await News.find({
       type: 1,
       createdAt: { $gte: fromDate },
     })
-      // .select("title slug thumbnail views createdAt")
       .select("title slug thumbnail views createdAt categories")
       .populate("categories", "name slug")
       .sort({
         views: -1,
         createdAt: -1,
       })
-      .limit(Number(limit));
+      .limit(safeLimit)
+      .lean();
 
-    res.json({
+    return res.json({
       status: true,
       data: news,
     });
-  } catch (err) {
-    res.status(500).json({
+
+  } catch (error) {
+    console.error("Trending News Error:", error.message);
+
+    return res.status(500).json({
       status: false,
-      message: err.message,
+      message: "Unable to fetch trending news",
     });
   }
 };
 
 export const getTextNews = async (req, res) => {
   try {
-    const { page = 1, limit = 10 } = req.query;
+    const { page, limit, skip } = getPagination(
+      req.query,
+      10
+    );
 
-    const skip = (Number(page) - 1) * Number(limit);
+    const {
+      search,
+      author,
+      category,
+      fromDate,
+      toDate,
+      listOnly,
+      recentMonths,
+    } = req.query;
 
-    const news = await News.find({
-      type: 1, // Published
-      videoType: 2, // Text News
-    })
-      .populate("author", "name email profileImage bio")
-      .populate("categories", "name slug")
-      .sort({ publishedAt: -1, createdAt: -1 })
-      .skip(skip)
-      .limit(Number(limit));
-
-    const total = await News.countDocuments({
+    const filter = {
       type: 1,
       videoType: 2,
-    });
+    };
+
+    // Search by title
+    if (typeof search === "string" && search.trim()) {
+      const escapedSearch = search
+        .trim()
+        .slice(0, 100)
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+      filter.title = {
+        $regex: escapedSearch,
+        $options: "i",
+      };
+    }
+
+    // Filter by author
+    if (author) {
+      if (!mongoose.Types.ObjectId.isValid(author)) {
+        return res.status(400).json({
+          status: false,
+          message: "Invalid author ID",
+        });
+      }
+
+      filter.author = author;
+    }
+
+    // Filter by category
+    if (category) {
+      if (!mongoose.Types.ObjectId.isValid(category)) {
+        return res.status(400).json({
+          status: false,
+          message: "Invalid category ID",
+        });
+      }
+
+      filter.categories = category;
+    }
+
+    // Preserve the admin page's recent news filter
+    if (recentMonths === "3") {
+      const threeMonthsAgo = new Date();
+
+      threeMonthsAgo.setMonth(
+        threeMonthsAgo.getMonth() - 3
+      );
+
+      filter.createdAt = {
+        $gte: threeMonthsAgo,
+      };
+    }
+
+    // Publication date filter with createdAt fallback
+    const dateFilter = {};
+
+    if (fromDate) {
+      const start = new Date(
+        `${fromDate}T00:00:00+05:30`
+      );
+
+      if (Number.isNaN(start.getTime())) {
+        return res.status(400).json({
+          status: false,
+          message: "Invalid start date",
+        });
+      }
+
+      dateFilter.$gte = start;
+    }
+
+    if (toDate) {
+      const end = new Date(
+        `${toDate}T23:59:59.999+05:30`
+      );
+
+      if (Number.isNaN(end.getTime())) {
+        return res.status(400).json({
+          status: false,
+          message: "Invalid end date",
+        });
+      }
+
+      dateFilter.$lte = end;
+    }
+
+    if (Object.keys(dateFilter).length > 0) {
+      filter.$or = [
+        { publishedAt: dateFilter },
+        {
+          publishedAt: null,
+          createdAt: {
+            ...filter.createdAt,
+            ...dateFilter,
+          },
+        },
+      ];
+    }
+
+    let newsQuery = News.find(filter)
+      .sort({
+        publishedAt: -1,
+        createdAt: -1,
+        _id: -1,
+      })
+      .skip(skip)
+      .limit(limit);
+
+    // Lightweight response for admin listing
+    if (listOnly === "true") {
+      newsQuery = newsQuery
+        .select(
+          "title slug subtitle thumbnail " +
+          "author categories type videoType " +
+          "publishedAt createdAt updatedAt"
+        )
+        .populate("author", "name")
+        .populate("categories", "name slug")
+        .lean();
+    } else {
+      // Preserve existing website API fields
+      newsQuery = newsQuery
+        .populate(
+          "author",
+          "name email profileImage bio"
+        )
+        .populate("categories", "name slug");
+    }
+
+    const [news, total] = await Promise.all([
+      newsQuery.exec(),
+      News.countDocuments(filter),
+    ]);
 
     return res.status(200).json({
       status: true,
       total,
-      totalPages: Math.ceil(total / Number(limit)),
-      currentPage: Number(page),
+      totalPages: Math.ceil(total / limit),
+      currentPage: page,
       data: news,
     });
+
   } catch (error) {
+    console.error(
+      "Get Text News Error:",
+      error.message
+    );
+
     return res.status(500).json({
       status: false,
-      message: error.message,
+      message: "Unable to fetch news",
     });
   }
 };
+
 
 export const getVideoNews = async (req, res) => {
   try {
