@@ -28,6 +28,7 @@ cron.schedule("* * * * *", async () => {
         $set: {
           type: 1,
           isScheduled: false,
+          publishedAt: now,
         },
       }
     );

@@ -481,9 +481,9 @@ export const autoSaveNews = async (req, res) => {
       });
     }
 
-    if (Number(type) === 2) {
-      console.log("Draft auto-save: translation skipped");
-    }
+    // if (Number(type) === 2) {
+    //   console.log("Draft auto-save: translation skipped");
+    // }
 
     let parsedCategories = [];
 
@@ -516,7 +516,9 @@ export const autoSaveNews = async (req, res) => {
       }
 
       // Keep existing thumbnail & youtube url
-      await draft.save();
+     if (draft.isModified()) {
+  await draft.save();
+}
     } else {
       draft = await News.create({
         title,
