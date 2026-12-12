@@ -11,8 +11,6 @@ import Ads_sm from "@/components/elements/ads_sm";
 import HeaderAds from "@/components/elements/HeaderAds";
 import setting from "../../../setting.json";
 import TrendingTicker from "@/components/TrendingTicker";
-import { connection } from "next/server";
-import { Suspense } from "react";
 
 async function getTrendingNews() {
   try {
@@ -35,23 +33,6 @@ async function getTrendingNews() {
   }
 }
 export default async function Header2Server() {
-
-  async function CurrentDate() {
-    await connection();
-
-    return (
-      <span className="fw-semibold">
-        {new Date().toLocaleDateString("en-IN", {
-          timeZone: "Asia/Kolkata",
-          weekday: "long",
-          day: "2-digit",
-          month: "long",
-          year: "numeric",
-        })}
-      </span>
-    );
-  }
-
   return (
     <>
       <header>
@@ -69,23 +50,23 @@ export default async function Header2Server() {
         <div className="container-fluid py-2">
           <div className="row align-items-center">
             {/* Weather */}
-            {/* Website Logo */}
-            <div className="col-lg-5 col-md-4 d-flex align-items-center">
-              <Link href="/" className="d-inline-block">
-                <Image
-                  src="/assets/imgs/template/logo/TH_Logo.png"
-                  width={180}
-                  height={90}
-                  alt="Top Headlines News"
-                  priority
-                  style={{
-                    width: "180px",
-                    height: "auto",
-                    objectFit: "contain",
-                  }}
-                />
-              </Link>
-            </div>
+         {/* Website Logo */}
+<div className="col-lg-5 col-md-4 d-flex align-items-center">
+  <Link href="/" className="d-inline-block">
+    <Image
+      src="/assets/imgs/template/logo/TH_Logo.png"
+      width={180}
+      height={90}
+      alt="Top Headlines News"
+      priority
+      style={{
+        width: "180px",
+        height: "auto",
+        objectFit: "contain",
+      }}
+    />
+  </Link>
+</div>
 
             {/* Advertisement */}
             <div className="col-lg-7 col-md-8">
@@ -269,32 +250,37 @@ export default async function Header2Server() {
               <MainMenu2 />
             </ul>
           </div>
-
+       
           <div className="d-flex align-items-center ms-auto gap-4">
-            {/* Current Date */}
-            <div className="pe-4 d-none d-lg-block">
-              <div className="d-flex align-items-center gap-2 text-dark">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <rect x="3" y="4" width="18" height="17" rx="2" />
-                  <path d="M16 2v4M8 2v4M3 10h18" />
-                </svg>
+          {/* Current Date */}
+<div className="pe-4 d-none d-lg-block">
+  <div className="d-flex align-items-center gap-2 text-dark">
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <rect x="3" y="4" width="18" height="17" rx="2" />
+      <path d="M16 2v4M8 2v4M3 10h18" />
+    </svg>
 
-                <Suspense fallback={<span className="fw-semibold">Loading...</span>}>
-                  <CurrentDate />
-                </Suspense>
-              </div>
-            </div>
-
+    <span className="fw-semibold">
+      {new Date().toLocaleDateString("en-IN", {
+        weekday: "long",
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+      })}
+    </span>
+  </div>
+</div>
+         
             <div className="group-btn-right d-flex align-items-center">
               <ThemeSwitcher />
               <a href="#" className="navbar-toggler">
