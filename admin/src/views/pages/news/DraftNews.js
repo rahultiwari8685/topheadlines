@@ -345,7 +345,7 @@ const DraftNews = () => {
       <CCardHeader className="bg-dark text-white fw-bold px-4 py-3">
         <h5 className="mb-0">
           <i className="bi bi-file-earmark-text-fill me-2 text-warning" />
-          Draft News ({totalNews})
+          Draft News
         </h5>
       </CCardHeader>
 
