@@ -47,37 +47,108 @@ const DraftNews = () => {
 
   console.log('User role from storage:', userRole)
 
+  // const fetchNews = async () => {
+  //   try {
+  //     setLoading(true)
+  //     const token = JSON.parse(secureLocalStorage.getItem('logininfo')).token
+
+  //     const res = await fetch(setting.api + '/api/news/getAllTextNews?limit=100', {
+  //       method: 'GET',
+  //       headers: {
+  //         Authorization: 'Bearer ' + token,
+  //       },
+  //     })
+
+  //     const data = await res.json()
+
+  //     const now = new Date().getTime()
+
+  //     const threeMonths = 10 * 24 * 60 * 60 * 1000
+
+  //     const filteredNews = (data.data || [])
+  //       .filter((item) => {
+  //         const newsTime = new Date(item.createdAt).getTime()
+
+  //         return Number(item.type) === 2 && now - newsTime <= threeMonths
+  //       })
+  //       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+
+  //     console.log('Filtered News:', filteredNews.length)
+
+  //     setNewsList(filteredNews)
+  //   } catch (error) {
+  //     console.error('Error fetching news:', error)
+  //   } finally {
+  //     setLoading(false)
+  //   }
+  // }
+
   const fetchNews = async () => {
     try {
       setLoading(true)
-      const token = JSON.parse(secureLocalStorage.getItem('logininfo')).token
 
-      const res = await fetch(setting.api + '/api/news/getAllTextNews?limit=100', {
-        method: 'GET',
-        headers: {
-          Authorization: 'Bearer ' + token,
-        },
-      })
+      const storedLogin = secureLocalStorage.getItem('logininfo')
 
-      const data = await res.json()
+      const loginInfo =
+        typeof storedLogin === 'string'
+          ? JSON.parse(storedLogin)
+          : storedLogin
 
-      const now = new Date().getTime()
+      const token = loginInfo?.token
 
-      const threeMonths = 10 * 24 * 60 * 60 * 1000
+      if (!token) {
+        toast.error('Please log in again')
+        return
+      }
 
-      const filteredNews = (data.data || [])
-        .filter((item) => {
-          const newsTime = new Date(item.createdAt).getTime()
+      let page = 1
+      let totalPages = 1
+      const drafts = []
 
-          return Number(item.type) === 2 && now - newsTime <= threeMonths
-        })
-        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      do {
+        const res = await fetch(
+          `${setting.api}/api/news/getAllNews?draftOnly=true&page=${currentPage}&limit=30`,
+          {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+            cache: 'no-store',
+          },
+        )
 
-      console.log('Filtered News:', filteredNews.length)
+        const data = await res.json()
 
-      setNewsList(filteredNews)
+        if (res.status === 401) {
+          toast.error('Session expired. Please log in again.')
+          return
+        }
+
+        if (!res.ok || !data.status) {
+          throw new Error(data.message || 'Unable to fetch drafts')
+        }
+
+        if (Array.isArray(data.data)) {
+          drafts.push(...data.data)
+        }
+
+        totalPages = Number(data.totalPages) || 1
+        page += 1
+      } while (page <= totalPages)
+
+      setNewsList(
+        drafts
+          .filter((item) => Number(item.type) === 2)
+          .sort(
+            (a, b) =>
+              new Date(b.updatedAt || b.createdAt) -
+              new Date(a.updatedAt || a.createdAt),
+          ),
+      )
+
     } catch (error) {
-      console.error('Error fetching news:', error)
+      console.error('Error fetching drafts:', error)
+      toast.error(error.message || 'Failed to load drafts')
     } finally {
       setLoading(false)
     }
