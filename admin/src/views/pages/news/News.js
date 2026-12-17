@@ -137,12 +137,50 @@ const News = () => {
           formData.append('thumbnail', formDataValues.thumbnail[0])
         }
 
+        const storedLogin = secureLocalStorage.getItem('logininfo')
+
+        const activeLogin =
+          typeof storedLogin === 'string'
+            ? JSON.parse(storedLogin)
+            : storedLogin
+
+        if (!activeLogin?.token) {
+          toast.error('Session expired. Please log in again.', {
+            id: 'autosave-auth',
+          })
+          return
+        }
+
         const res = await fetch(`${setting.api}/api/news/auto-save`, {
           method: 'POST',
+          headers: {
+            Authorization: `Bearer ${activeLogin.token}`,
+          },
           body: formData,
         })
 
         const result = await res.json()
+
+        if (res.status === 401) {
+          toast.error('Session expired. Your article has not been auto-saved.', {
+            id: 'autosave-auth',
+          })
+          return
+        }
+
+        if (res.status === 403) {
+          toast.error('You do not have permission to auto-save this article.', {
+            id: 'autosave-permission',
+          })
+          return
+        }
+
+        if (!res.ok || !result.status) {
+          toast.error(result.message || 'Auto-save failed', {
+            id: 'autosave-error',
+          })
+          return
+        }
 
         if (result.status) {
           if (result.data?._id) {
@@ -384,9 +422,9 @@ const News = () => {
                     <CDropdownToggle color="secondary">
                       {formDataValues.categories.length > 0
                         ? categoriesList
-                            .filter((cat) => formDataValues.categories.includes(cat._id))
-                            .map((cat) => cat.name)
-                            .join(', ')
+                          .filter((cat) => formDataValues.categories.includes(cat._id))
+                          .map((cat) => cat.name)
+                          .join(', ')
                         : 'Select Categories'}
                     </CDropdownToggle>
                     <CDropdownMenu>
