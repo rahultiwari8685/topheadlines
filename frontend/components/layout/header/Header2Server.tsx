@@ -11,7 +11,8 @@ import Ads_sm from "@/components/elements/ads_sm";
 import HeaderAds from "@/components/elements/HeaderAds";
 import setting from "../../../setting.json";
 import TrendingTicker from "@/components/TrendingTicker";
-
+import { connection } from "next/server";
+import { Suspense } from "react";
 async function getTrendingNews() {
   try {
     const res = await fetch(`${setting.api}/api/news/trending?limit=10`, {
