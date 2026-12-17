@@ -47,41 +47,112 @@ const DraftNews = () => {
 
   console.log('User role from storage:', userRole)
 
-  const fetchNews = async () => {
-    try {
-      setLoading(true)
-      const token = JSON.parse(secureLocalStorage.getItem('logininfo')).token
+  // const fetchNews = async () => {
+  //   try {
+  //     setLoading(true)
+  //     const token = JSON.parse(secureLocalStorage.getItem('logininfo')).token
 
-      const res = await fetch(setting.api + '/api/news/getAllTextNews?limit=100', {
-        method: 'GET',
-        headers: {
-          Authorization: 'Bearer ' + token,
+  //     const res = await fetch(setting.api + '/api/news/getAllTextNews?limit=100', {
+  //       method: 'GET',
+  //       headers: {
+  //         Authorization: 'Bearer ' + token,
+  //       },
+  //     })
+
+  //     const data = await res.json()
+
+  //     const now = new Date().getTime()
+
+  //     const threeMonths = 10 * 24 * 60 * 60 * 1000
+
+  //     const filteredNews = (data.data || [])
+  //       .filter((item) => {
+  //         const newsTime = new Date(item.createdAt).getTime()
+
+  //         return Number(item.type) === 2 && now - newsTime <= threeMonths
+  //       })
+  //       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+
+  //     console.log('Filtered News:', filteredNews.length)
+
+  //     setNewsList(filteredNews)
+  //   } catch (error) {
+  //     console.error('Error fetching news:', error)
+  //   } finally {
+  //     setLoading(false)
+  //   }
+  // }
+
+  const fetchNews = async () => {
+  try {
+    setLoading(true)
+
+    const storedLogin = secureLocalStorage.getItem('logininfo')
+
+    const loginInfo =
+      typeof storedLogin === 'string'
+        ? JSON.parse(storedLogin)
+        : storedLogin
+
+    const token = loginInfo?.token
+
+    if (!token) {
+      toast.error('Please log in again')
+      return
+    }
+
+    let page = 1
+    let totalPages = 1
+    const drafts = []
+
+    do {
+      const res = await fetch(
+        `${setting.api}/api/news/getAllNews?draftOnly=true&page=${page}&limit=100`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          cache: 'no-store',
         },
-      })
+      )
 
       const data = await res.json()
 
-      const now = new Date().getTime()
+      if (res.status === 401) {
+        toast.error('Session expired. Please log in again.')
+        return
+      }
 
-      const threeMonths = 10 * 24 * 60 * 60 * 1000
+      if (!res.ok || !data.status) {
+        throw new Error(data.message || 'Unable to fetch drafts')
+      }
 
-      const filteredNews = (data.data || [])
-        .filter((item) => {
-          const newsTime = new Date(item.createdAt).getTime()
+      if (Array.isArray(data.data)) {
+        drafts.push(...data.data)
+      }
 
-          return Number(item.type) === 2 && now - newsTime <= threeMonths
-        })
-        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      totalPages = Number(data.totalPages) || 1
+      page += 1
+    } while (page <= totalPages)
 
-      console.log('Filtered News:', filteredNews.length)
+    setNewsList(
+      drafts
+        .filter((item) => Number(item.type) === 2)
+        .sort(
+          (a, b) =>
+            new Date(b.updatedAt || b.createdAt) -
+            new Date(a.updatedAt || a.createdAt),
+        ),
+    )
 
-      setNewsList(filteredNews)
-    } catch (error) {
-      console.error('Error fetching news:', error)
-    } finally {
-      setLoading(false)
-    }
+  } catch (error) {
+    console.error('Error fetching drafts:', error)
+    toast.error(error.message || 'Failed to load drafts')
+  } finally {
+    setLoading(false)
   }
+}
 
   const fetchCategories = async () => {
     try {
