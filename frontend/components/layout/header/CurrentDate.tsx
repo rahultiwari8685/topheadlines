@@ -3,36 +3,31 @@
 import { useEffect, useState } from "react";
 
 export default function CurrentDate() {
-  const [today, setToday] = useState("");
+  const [date, setDate] = useState("");
 
   useEffect(() => {
-    const formatter = new Intl.DateTimeFormat("en-IN", {
-      timeZone: "Asia/Kolkata",
-      weekday: "long",
-      day: "2-digit",
-      month: "long",
-      year: "numeric",
-    });
-
     const updateDate = () => {
-      setToday(formatter.format(new Date()));
+      setDate(
+        new Date().toLocaleDateString("en-IN", {
+          timeZone: "Asia/Kolkata",
+          weekday: "long",
+          day: "2-digit",
+          month: "long",
+          year: "numeric",
+        })
+      );
     };
 
     updateDate();
 
-    const timer = window.setInterval(updateDate, 30000);
+    const timer = setInterval(updateDate, 60000);
 
-    window.addEventListener("focus", updateDate);
-
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", updateDate);
-    };
+    return () => clearInterval(timer);
   }, []);
 
   return (
     <span className="fw-semibold" data-header-date="india">
-      {today}
+      {date}
     </span>
   );
 }

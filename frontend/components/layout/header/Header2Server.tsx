@@ -272,7 +272,7 @@ export default async function Header2Server() {
                   <path d="M16 2v4M8 2v4M3 10h18" />
                 </svg>
 
-             
+             <CurrentDate />
               </div>
             </div>
 
