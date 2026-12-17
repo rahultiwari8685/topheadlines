@@ -6,7 +6,6 @@ import {
   CCol,
   CRow,
   CFormInput,
-  CFormLabel,
   CForm,
   CTable,
   CTableBody,
@@ -18,289 +17,372 @@ import {
   CPagination,
   CPaginationItem,
 } from '@coreui/react'
+
 import { cilTrash, cilPencil } from '@coreui/icons'
 import CIcon from '@coreui/icons-react'
 import setting from '../../../setting.json'
 import secureLocalStorage from 'react-secure-storage'
 import { useNavigate } from 'react-router-dom'
-
 import toast from 'react-hot-toast'
 
+const ITEMS_PER_PAGE = 30
+
+const getToken = () => {
+  try {
+    const stored = secureLocalStorage.getItem('logininfo')
+
+    const loginInfo =
+      typeof stored === 'string'
+        ? JSON.parse(stored)
+        : stored
+
+    return loginInfo?.token || ''
+  } catch {
+    return ''
+  }
+}
+
 const DraftNews = () => {
-  const [newsList, setNewsList] = useState([])
   const navigate = useNavigate()
-  const [searchText, setSearchText] = useState('')
-  const [userList, setUserList] = useState([])
+
+  const [newsList, setNewsList] = useState([])
+  const [totalNews, setTotalNews] = useState(0)
   const [currentPage, setCurrentPage] = useState(1)
+  const [loading, setLoading] = useState(true)
+  const [refreshVersion, setRefreshVersion] = useState(0)
+  const [deletingId, setDeletingId] = useState(null)
+  const [errorMessage, setErrorMessage] = useState('')
 
-  const [loading, setLoading] = useState(false)
-
+  const [searchText, setSearchText] = useState('')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('')
   const [selectedAuthor, setSelectedAuthor] = useState('')
 
   const [categoryList, setCategoryList] = useState([])
-  const itemsPerPage = 30
+  const [userList, setUserList] = useState([])
 
-  const userRole = JSON.parse(secureLocalStorage.getItem('logininfo')).role
+  const totalPages = Math.max(
+    1,
+    Math.min(10000, Math.ceil(totalNews / ITEMS_PER_PAGE)),
+  )
 
-  console.log('User role from storage:', userRole)
+  const changeFilter = (setter, value) => {
+    setCurrentPage(1)
+    setter(value)
+  }
 
-  // const fetchNews = async () => {
-  //   try {
-  //     setLoading(true)
-  //     const token = JSON.parse(secureLocalStorage.getItem('logininfo')).token
+  // Fetch only the selected page.
+  useEffect(() => {
+    const controller = new AbortController()
 
-  //     const res = await fetch(setting.api + '/api/news/getAllTextNews?limit=100', {
-  //       method: 'GET',
-  //       headers: {
-  //         Authorization: 'Bearer ' + token,
-  //       },
-  //     })
+    setLoading(true)
+    setErrorMessage('')
 
-  //     const data = await res.json()
+    const fetchNews = async () => {
+      try {
+        const token = getToken()
 
-  //     const now = new Date().getTime()
+        if (!token) {
+          throw new Error('Please log in again')
+        }
 
-  //     const threeMonths = 10 * 24 * 60 * 60 * 1000
+        if (fromDate && toDate && fromDate > toDate) {
+          throw new Error('Invalid date range')
+        }
 
-  //     const filteredNews = (data.data || [])
-  //       .filter((item) => {
-  //         const newsTime = new Date(item.createdAt).getTime()
+        const params = new URLSearchParams({
+          draftOnly: 'true',
+          page: String(currentPage),
+          limit: String(ITEMS_PER_PAGE),
+        })
 
-  //         return Number(item.type) === 2 && now - newsTime <= threeMonths
-  //       })
-  //       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+        if (searchText.trim()) {
+          params.set('search', searchText.trim())
+        }
 
-  //     console.log('Filtered News:', filteredNews.length)
+        if (selectedAuthor) {
+          params.set('author', selectedAuthor)
+        }
 
-  //     setNewsList(filteredNews)
-  //   } catch (error) {
-  //     console.error('Error fetching news:', error)
-  //   } finally {
-  //     setLoading(false)
-  //   }
-  // }
+        if (selectedCategory) {
+          params.set('category', selectedCategory)
+        }
 
-  const fetchNews = async () => {
-    try {
-      setLoading(true)
+        if (fromDate) {
+          params.set('fromDate', fromDate)
+        }
 
-      const storedLogin = secureLocalStorage.getItem('logininfo')
+        if (toDate) {
+          params.set('toDate', toDate)
+        }
 
-      const loginInfo =
-        typeof storedLogin === 'string'
-          ? JSON.parse(storedLogin)
-          : storedLogin
-
-      const token = loginInfo?.token
-
-      if (!token) {
-        toast.error('Please log in again')
-        return
-      }
-
-      let page = 1
-      let totalPages = 1
-      const drafts = []
-
-      do {
         const res = await fetch(
-          `${setting.api}/api/news/getAllNews?draftOnly=true&page=${currentPage}&limit=30`,
+          `${setting.api}/api/news/getAllNews?${params.toString()}`,
           {
             method: 'GET',
             headers: {
               Authorization: `Bearer ${token}`,
             },
             cache: 'no-store',
+            signal: controller.signal,
           },
         )
 
         const data = await res.json()
 
+        if (controller.signal.aborted) return
+
         if (res.status === 401) {
-          toast.error('Session expired. Please log in again.')
-          return
+          throw new Error('Session expired. Please log in again.')
         }
 
-        if (!res.ok || !data.status) {
+        if (res.status === 403) {
+          throw new Error('Draft access denied')
+        }
+
+        if (!res.ok || data.status !== true) {
           throw new Error(data.message || 'Unable to fetch drafts')
         }
 
-        if (Array.isArray(data.data)) {
-          drafts.push(...data.data)
+        const drafts = Array.isArray(data.data)
+          ? data.data
+          : []
+
+        if (drafts.some((item) => Number(item.type) !== 2)) {
+          throw new Error('Backend draft filter is not active')
         }
 
-        totalPages = Number(data.totalPages) || 1
-        page += 1
-      } while (page <= totalPages)
+        const total = Number(data.total)
 
-      setNewsList(
-        drafts
-          .filter((item) => Number(item.type) === 2)
-          .sort(
-            (a, b) =>
-              new Date(b.updatedAt || b.createdAt) -
-              new Date(a.updatedAt || a.createdAt),
-          ),
-      )
+        if (!Number.isSafeInteger(total) || total < 0) {
+          throw new Error('Invalid pagination response')
+        }
 
-    } catch (error) {
-      console.error('Error fetching drafts:', error)
-      toast.error(error.message || 'Failed to load drafts')
-    } finally {
-      setLoading(false)
-    }
-  }
+        setTotalNews(total)
 
-  const fetchCategories = async () => {
-    try {
-      const res = await fetch(setting.api + '/api/categories/getAllCategory')
+        const lastPage = Math.max(
+          1,
+          Math.min(10000, Math.ceil(total / ITEMS_PER_PAGE)),
+        )
 
-      const data = await res.json()
+        if (currentPage > lastPage) {
+          setNewsList([])
+          setCurrentPage(lastPage)
+          return
+        }
 
-      if (data.success) {
-        setCategoryList(data.data)
+        setNewsList(drafts)
+
+      } catch (error) {
+        if (
+          controller.signal.aborted ||
+          error.name === 'AbortError'
+        ) {
+          return
+        }
+
+        setNewsList([])
+        setTotalNews(0)
+        setErrorMessage(error.message || 'Failed to fetch drafts')
+
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
       }
-    } catch (error) {
-      console.error(error)
     }
-  }
 
+    const timer = setTimeout(fetchNews, 300)
+
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+
+  }, [
+    currentPage,
+    searchText,
+    selectedAuthor,
+    selectedCategory,
+    fromDate,
+    toDate,
+    refreshVersion,
+  ])
+
+  // Load categories and authors once.
   useEffect(() => {
-    fetchCategories()
-  }, [])
+    const controller = new AbortController()
 
-  useEffect(() => {
-    fetchNews()
-  }, [])
+    const fetchCategories = async () => {
+      try {
+        const res = await fetch(
+          `${setting.api}/api/categories/getAllCategory`,
+          {
+            signal: controller.signal,
+          },
+        )
 
-  const allUserList = async () => {
-    await fetch(setting.api + '/api/users/getAllUser', {
-      method: 'GET',
-      mode: 'cors',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer ' + JSON.parse(secureLocalStorage.getItem('logininfo')).token,
-      },
-    })
-      .then((response) => response.json())
-      .then((u) => {
-        if (u.status == false) {
-          // secureLocalStorage.clear();
-          navigate('/login')
-        } else {
-          setUserList(u.data)
+        const data = await res.json()
+
+        if (
+          !controller.signal.aborted &&
+          res.ok &&
+          Array.isArray(data.data)
+        ) {
+          setCategoryList(data.data)
         }
-      })
-  }
+      } catch (error) {
+        if (error.name !== 'AbortError') {
+          console.error(error)
+        }
+      }
+    }
 
-  useEffect(() => {
-    allUserList()
+    const fetchAuthors = async () => {
+      try {
+        const token = getToken()
+
+        if (!token) return
+
+        const res = await fetch(
+          `${setting.api}/api/users/getAllUser`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+            signal: controller.signal,
+          },
+        )
+
+        const data = await res.json()
+
+        if (
+          !controller.signal.aborted &&
+          res.ok &&
+          Array.isArray(data.data)
+        ) {
+          setUserList(data.data)
+        }
+      } catch (error) {
+        if (error.name !== 'AbortError') {
+          console.error(error)
+        }
+      }
+    }
+
+    fetchCategories()
+    fetchAuthors()
+
+    return () => controller.abort()
   }, [])
-
-  const getUserName = (id) => {
-    console.log(id)
-    const user = userList.find((c) => String(c.id) === String(id))
-    return user ? user.name : 'N/A'
-  }
 
   const handleEdit = (news) => {
     navigate(`/UpdateNews/${news._id}`)
   }
 
-  function handleDelete(id) {
-    var ans = confirm('Are you sure For Delete?')
-    console.log(ans)
+  const handleDelete = async (id) => {
+    if (deletingId) return
 
-    if (ans == true) {
-      deleteNews(id)
+    if (!window.confirm('Are you sure you want to delete this draft?')) {
+      return
     }
-  }
 
-  const deleteNews = async (id) => {
     try {
-      const response = await fetch(`${setting.api}/api/news/deleteNews/${id}`, {
-        method: 'DELETE',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      })
+      setDeletingId(id)
 
-      const data = await response.json()
-      fetchNews()
+      const token = getToken()
 
-      if (data.status === true) {
-        toast.success('Draft deleted successfully')
-
-        setNewsList((prev) => prev.filter((item) => item._id !== id))
-        fetchNews()
+      if (!token) {
+        throw new Error('Please log in again')
       }
-      toast.error(data.message || 'Delete failed')
+
+      const res = await fetch(
+        `${setting.api}/api/news/deleteNews/${id}`,
+        {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      )
+
+      const data = await res.json()
+
+      if (!res.ok || data.status !== true) {
+        throw new Error(data.message || 'Delete failed')
+      }
+
+      toast.success('Draft deleted successfully')
+
+      // Refresh the selected page, not the browser.
+      setRefreshVersion((prev) => prev + 1)
+
     } catch (error) {
-      toast.error('Something went wrong')
+      toast.error(error.message || 'Something went wrong')
+    } finally {
+      setDeletingId(null)
     }
   }
 
-  const filteredNews = newsList.filter((news) => {
-    const titleMatch = news.title?.toLowerCase().includes(searchText.toLowerCase())
+  const visiblePages = [
+    ...new Set([
+      1,
+      currentPage - 2,
+      currentPage - 1,
+      currentPage,
+      currentPage + 1,
+      currentPage + 2,
+      totalPages,
+    ]),
+  ]
+    .filter((page) => page >= 1 && page <= totalPages)
+    .sort((a, b) => a - b)
 
-    const authorMatch = !selectedAuthor || news.author?._id === selectedAuthor
-
-    const categoryMatch =
-      !selectedCategory || news.categories?.some((cat) => cat._id === selectedCategory)
-
-    const newsDate = new Date(news.createdAt)
-
-    const fromMatch = !fromDate || newsDate >= new Date(fromDate)
-
-    const toMatch = !toDate || newsDate <= new Date(new Date(toDate).setHours(23, 59, 59))
-
-    return titleMatch && authorMatch && categoryMatch && fromMatch && toMatch
-  })
-
-  const totalPages = Math.ceil(filteredNews.length / itemsPerPage)
-
-  const paginatedItems = filteredNews.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage,
-  )
-
-  useEffect(() => {
-    setCurrentPage(1)
-  }, [searchText, selectedAuthor, selectedCategory, fromDate, toDate])
   return (
     <CCard className="shadow-sm border-0 rounded-4">
-      <CCardHeader className="bg-dark text-white fw-bold px-4 py-3 shadow-sm">
-        <div className="d-flex justify-content-between align-items-center">
-          <h5 className="mb-0">
-            <i className="bi bi-file-earmark-text-fill me-2 text-warning"></i>
-            Draft News ({filteredNews.length})
-          </h5>
-        </div>
+
+      <CCardHeader className="bg-dark text-white fw-bold px-4 py-3">
+        <h5 className="mb-0">
+          <i className="bi bi-file-earmark-text-fill me-2 text-warning" />
+          Draft News ({totalNews})
+        </h5>
       </CCardHeader>
 
       <CCardBody>
-        <CForm className="mb-4">
+        <CForm
+          className="mb-4"
+          onSubmit={(e) => e.preventDefault()}
+        >
           <CRow className="g-3">
+
             <CCol md={3}>
               <CFormInput
                 type="date"
                 value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
+                onChange={(e) =>
+                  changeFilter(setFromDate, e.target.value)
+                }
               />
             </CCol>
 
             <CCol md={3}>
-              <CFormInput type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
+              <CFormInput
+                type="date"
+                value={toDate}
+                onChange={(e) =>
+                  changeFilter(setToDate, e.target.value)
+                }
+              />
             </CCol>
 
             <CCol md={3}>
               <select
                 className="form-select"
                 value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
+                onChange={(e) =>
+                  changeFilter(setSelectedCategory, e.target.value)
+                }
               >
                 <option value="">All Categories</option>
 
@@ -316,12 +398,17 @@ const DraftNews = () => {
               <select
                 className="form-select"
                 value={selectedAuthor}
-                onChange={(e) => setSelectedAuthor(e.target.value)}
+                onChange={(e) =>
+                  changeFilter(setSelectedAuthor, e.target.value)
+                }
               >
                 <option value="">All Authors</option>
 
                 {userList.map((user) => (
-                  <option key={user._id} value={user._id}>
+                  <option
+                    key={user._id || user.id}
+                    value={user._id || user.id}
+                  >
                     {user.name}
                   </option>
                 ))}
@@ -332,103 +419,150 @@ const DraftNews = () => {
               <CFormInput
                 placeholder="Search by Title"
                 value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
+                onChange={(e) =>
+                  changeFilter(setSearchText, e.target.value)
+                }
               />
             </CCol>
+
           </CRow>
         </CForm>
 
         {loading ? (
           <div className="text-center py-5">
-            <div className="spinner-border text-primary" role="status" />
+            <div
+              className="spinner-border text-primary"
+              role="status"
+            />
+          </div>
+        ) : errorMessage ? (
+          <div className="alert alert-warning">
+            {errorMessage}
+
+            <CButton
+              size="sm"
+              color="secondary"
+              className="ms-3"
+              onClick={() =>
+                setRefreshVersion((prev) => prev + 1)
+              }
+            >
+              Retry
+            </CButton>
           </div>
         ) : (
           <>
             <CTable align="middle" hover responsive bordered>
+
               <CTableHead color="light">
                 <CTableRow>
-                  <CTableHeaderCell scope="col">#</CTableHeaderCell>
-                  <CTableHeaderCell scope="col">Title</CTableHeaderCell>
-                  <CTableHeaderCell scope="col">Category</CTableHeaderCell>
-                  <CTableHeaderCell scope="col">Author</CTableHeaderCell>
-                  <CTableHeaderCell scope="col">Published At</CTableHeaderCell>
-                  <CTableHeaderCell scope="col">Action</CTableHeaderCell>
+                  <CTableHeaderCell>#</CTableHeaderCell>
+                  <CTableHeaderCell>Title</CTableHeaderCell>
+                  <CTableHeaderCell>Category</CTableHeaderCell>
+                  <CTableHeaderCell>Author</CTableHeaderCell>
+                  <CTableHeaderCell>Created At</CTableHeaderCell>
+                  <CTableHeaderCell>Action</CTableHeaderCell>
                 </CTableRow>
               </CTableHead>
 
               <CTableBody>
-                {paginatedItems.map((news, index) => {
-                  const actualIndex = (currentPage - 1) * itemsPerPage + index
-                  return (
+                {newsList.length === 0 ? (
+                  <CTableRow>
+                    <CTableDataCell
+                      colSpan={6}
+                      className="text-center py-4"
+                    >
+                      No drafts found
+                    </CTableDataCell>
+                  </CTableRow>
+                ) : (
+                  newsList.map((news, index) => (
                     <CTableRow key={news._id}>
-                      <CTableDataCell>{actualIndex + 1}</CTableDataCell>
-                      <CTableDataCell>{news.title}</CTableDataCell>
 
                       <CTableDataCell>
-                        {news.categories && news.categories.length > 0
-                          ? news.categories.map((cat) => cat.name).join(', ')
+                        {(currentPage - 1) * ITEMS_PER_PAGE + index + 1}
+                      </CTableDataCell>
+
+                      <CTableDataCell>
+                        {news.title}
+                      </CTableDataCell>
+
+                      <CTableDataCell>
+                        {news.categories?.length
+                          ? news.categories
+                              .map((cat) => cat.name)
+                              .join(', ')
                           : '-'}
                       </CTableDataCell>
 
-                      <CTableDataCell> {news.author?.name || 'N/A'}</CTableDataCell>
+                      <CTableDataCell>
+                        {news.author?.name || 'N/A'}
+                      </CTableDataCell>
 
                       <CTableDataCell>
-                        {new Date(news.createdAt).toLocaleString('en-IN', {
-                          timeZone: 'Asia/Kolkata',
-                          day: '2-digit',
-                          month: 'short',
-                          year: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                          hour12: true,
-                        })}
+                        {new Date(news.createdAt).toLocaleString(
+                          'en-IN',
+                          {
+                            timeZone: 'Asia/Kolkata',
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            hour12: true,
+                          },
+                        )}
                       </CTableDataCell>
 
                       <CTableDataCell>
                         <CButton
                           size="sm"
                           color="primary"
-                          className="rounded-pill px-3 shadow-sm fw-semibold"
+                          className="rounded-pill px-3 me-2"
                           onClick={() => handleEdit(news)}
                         >
                           <CIcon icon={cilPencil} /> Edit
-                        </CButton>{' '}
+                        </CButton>
+
                         <CButton
                           size="sm"
                           color="danger"
-                          className="rounded-pill px-3 shadow-sm fw-semibold"
+                          className="rounded-pill px-3"
+                          disabled={Boolean(deletingId)}
                           onClick={() => handleDelete(news._id)}
                         >
                           <CIcon icon={cilTrash} /> Delete
                         </CButton>
                       </CTableDataCell>
+
                     </CTableRow>
-                  )
-                })}
+                  ))
+                )}
               </CTableBody>
             </CTable>
 
-            <div className="d-flex justify-content-center mt-4">
-              <CPagination align="center">
-                <CPaginationItem
-                  disabled={currentPage === 1}
-                  onClick={() => setCurrentPage(currentPage - 1)}
-                >
-                  Previous
-                </CPaginationItem>
+            {totalPages > 1 && (
+              <div className="d-flex justify-content-center mt-4">
+                <CPagination align="center">
 
-                {Array.from({ length: totalPages }, (_, i) => i + 1)
-                  .filter(
-                    (page) =>
-                      page === 1 ||
-                      page === totalPages ||
-                      (page >= currentPage - 2 && page <= currentPage + 2),
-                  )
-                  .map((page, idx, arr) => (
+                  <CPaginationItem
+                    disabled={currentPage <= 1}
+                    onClick={() =>
+                      setCurrentPage((prev) => Math.max(1, prev - 1))
+                    }
+                  >
+                    Previous
+                  </CPaginationItem>
+
+                  {visiblePages.map((page, index) => (
                     <React.Fragment key={page}>
-                      {idx > 0 && page - arr[idx - 1] > 1 && (
-                        <CPaginationItem disabled>...</CPaginationItem>
-                      )}
+
+                      {index > 0 &&
+                        page - visiblePages[index - 1] > 1 && (
+                          <CPaginationItem disabled>
+                            ...
+                          </CPaginationItem>
+                        )}
 
                       <CPaginationItem
                         active={currentPage === page}
@@ -436,17 +570,24 @@ const DraftNews = () => {
                       >
                         {page}
                       </CPaginationItem>
+
                     </React.Fragment>
                   ))}
 
-                <CPaginationItem
-                  disabled={currentPage === totalPages}
-                  onClick={() => setCurrentPage(currentPage + 1)}
-                >
-                  Next
-                </CPaginationItem>
-              </CPagination>
-            </div>
+                  <CPaginationItem
+                    disabled={currentPage >= totalPages}
+                    onClick={() =>
+                      setCurrentPage((prev) =>
+                        Math.min(totalPages, prev + 1),
+                      )
+                    }
+                  >
+                    Next
+                  </CPaginationItem>
+
+                </CPagination>
+              </div>
+            )}
           </>
         )}
       </CCardBody>
