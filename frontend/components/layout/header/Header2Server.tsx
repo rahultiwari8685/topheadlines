@@ -11,8 +11,7 @@ import Ads_sm from "@/components/elements/ads_sm";
 import HeaderAds from "@/components/elements/HeaderAds";
 import setting from "../../../setting.json";
 import TrendingTicker from "@/components/TrendingTicker";
-import { connection } from "next/server";
-import { Suspense } from "react";
+import CurrentDate from "./CurrentDate";
 async function getTrendingNews() {
   try {
     const res = await fetch(`${setting.api}/api/news/trending?limit=10`, {
@@ -34,23 +33,7 @@ async function getTrendingNews() {
   }
 }
 
-async function CurrentDate() {
-  await connection();
 
-  const today = new Date().toLocaleDateString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    weekday: "long",
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-  });
-
-  return (
-    <span className="fw-semibold">
-      {today}
-    </span>
-  );
-}
 
 export default async function Header2Server() {
   return (
@@ -289,9 +272,7 @@ export default async function Header2Server() {
                   <path d="M16 2v4M8 2v4M3 10h18" />
                 </svg>
 
-                <Suspense fallback={null}>
-                  <CurrentDate />
-                </Suspense>
+             
               </div>
             </div>
 
